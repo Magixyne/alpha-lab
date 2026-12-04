@@ -17,7 +17,7 @@ import yaml
 import polars as pl
 
 from alphalab.models import DataCollector
-from alphalab.data.fundamental.client import Fundamental
+from alphalab.data.fundamental.client import FIELD_CONFIG_PATH, Fundamental
 from alphalab.data.universe.current import fetch_all_stocks
 from alphalab.utils.logger import setup_logger
 
@@ -234,9 +234,8 @@ class FundamentalDataCollector(DataCollector):
         if concepts is not None:
             return concepts
         if config_path is None:
-            config_path = Path("configs/sec_mapping.yaml")
-
-        with open(config_path) as f:
+            config_path = FIELD_CONFIG_PATH
+        with open(config_path, encoding="utf-8") as f:
             mappings = yaml.safe_load(f)
             return list(mappings.keys())
 

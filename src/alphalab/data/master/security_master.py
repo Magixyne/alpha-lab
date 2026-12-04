@@ -30,7 +30,7 @@ else:
     LOCAL_MASTER_PATH = _SOURCE_MASTER_PATH
 
 # Morningstar→GICS mapping file
-GICS_MAPPING_PATH = Path("configs/morningstar_to_gics.yaml")
+GICS_MAPPING_PATH = _SOURCE_MASTER_PATH.with_name("morningstar_to_gics.yaml")
 
 
 def _normalize_ticker(ticker: str) -> str:

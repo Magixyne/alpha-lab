@@ -8,7 +8,7 @@ Use `dsl.compute()` with your own DataFrames.
 
 ```{python}
 #| eval: false
-from alphalab.api.dsl import compute
+from alphalab.dsl import compute
 import polars as pl
 import numpy as np
 ```

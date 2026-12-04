@@ -1,9 +1,17 @@
 [project]
 name = "alphalab"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Local-first alpha research platform inspired by WorldQuant BRAIN"
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["alpha-research", "quantitative-finance", "worldquant-brain", "polars"]
+classifiers = [
+    "Intended Audience :: Financial and Insurance Industry",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = [
     "arelle-release>=2.36.0",
     "dotenv>=0.9.9",
@@ -21,11 +29,23 @@ dependencies = [
     "numba>=0.64.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/dafu-zhu/alpha-lab"
+Documentation = "https://dafuzhu.com/alpha-lab/"
+Issues = "https://github.com/dafu-zhu/alpha-lab/issues"
+
 [project.scripts]
 alab = "alphalab.cli:main"
 
 [tool.uv]
 package = true
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/alphalab/__init__.py"
 
 [dependency-groups]
 dev = [

@@ -23,7 +23,7 @@ trade_when(regime, 2*fundamental + timing, -1)
 """)
 ```
 
-You can find more about the API in the [API reference](docs/API.md), and the full expression syntax in the [expression guide](docs/ALPHA-GUIDE.md).
+See the [API reference](docs/api/index.qmd) and the [expression guide](docs/guide.qmd) for supported workflows.
 
 ## Architecture
 
@@ -31,14 +31,14 @@ You can find more about the API in the [API reference](docs/API.md), and the ful
 
 ## Features
 
-- **68 operators** across time-series, cross-sectional, group, arithmetic, logical, and transformational categories — aligned with [WQ BRAIN conventions](https://platform.worldquantbrain.com/learn/documentation/discover-brain/operators-702). Full reference in [docs/OPERATORS.md](docs/OPERATORS.md).
-- **66 data fields** — price/volume, 30+ fundamentals, derived ratios, and GICS classifications, all pre-built as wide matrices (Date x security_id). Full reference in [docs/FIELDS.md](docs/FIELDS.md).
+- **68 operators** across time-series, cross-sectional, group, arithmetic, logical, and transformational categories. See the [operator reference](docs/operators.qmd).
+- **68 data fields** including price and volume, fundamentals, derived ratios, and GICS classifications, stored as wide tables (date × security ID). See the [field reference](docs/fields.qmd).
 - **Zero latency** — data lives on disk, not across a wire. Expression evaluation runs in-process on Arrow columnar memory.
 - **Zero cost** — no API metering, no compute credits, no data transfer fees. All sources are free ([Alpaca](https://alpaca.markets/), [SEC EDGAR](https://www.sec.gov/edgar)).
 - **No platform limits** — unlimited simulations, no queue, no daily submission caps. Iterate as fast as your machine allows.
 - **Survivorship-bias-free** — 20,000+ securities tracked back to 1986, including delisted stocks, symbol changes, and mergers.
 
-Data is sourced from [Alpaca](https://alpaca.markets/) (daily OHLCV, 2017+), [SEC EDGAR](https://www.sec.gov/edgar) (fundamentals, 2009+), and a built-in security master derived from CRSP, SEC, Nasdaq, and yfinance (1986+). All data is stored locally as Parquet/Arrow files — no database server needed. More about the storage layout in [docs/STORAGE.md](docs/STORAGE.md).
+Data is sourced from [Alpaca](https://alpaca.markets/) (daily OHLCV, 2017+), [SEC EDGAR](https://www.sec.gov/edgar) (fundamentals, 2009+), and a bundled security master derived from CRSP, SEC, Nasdaq, and yfinance (1986+). The [storage reference](docs/reference/storage.qmd) describes the local Parquet and Arrow layout.
 
 ## Quick Start
 
@@ -66,12 +66,13 @@ uv run alab --master                         # Build security master + calendar
 uv run alab --all --start 2017 --end 2025    # Download everything (~45 min first run)
 ```
 
-Or pick what you need: `--ticks`, `--fundamental`, `--top-3000`, `--features`. See the [CLI reference](docs/CLI.md) for all options.
+For individual downloads and feature builds, see the [CLI reference](docs/cli.qmd).
 
 ### Research
 
 ```python
-from alphalab.api import AlphaLabClient, dsl
+from alphalab import dsl
+from alphalab.api import AlphaLabClient
 
 client = AlphaLabClient(data_path="/path/to/your/data")
 
@@ -88,25 +89,28 @@ client.query("rank(-ts_delta(close, 5))")
 result = dsl.compute("rank(x - y)", x=my_close_df, y=my_vwap_df)
 ```
 
+To translate a local expression before pasting it into BRAIN, run `uv run alab --translate 'rank(revenue / assets)'`.
+
 ## Documentation
 
-- [API Reference](docs/API.md) — `AlphaLabClient` methods: `get()`, `query()`, `lookup()`, `universe()`
-- [Operators](docs/OPERATORS.md) — Full reference for all 68 operators with signatures
-- [Data Fields](docs/FIELDS.md) — 66 fields with categories and XBRL mappings
-- [Expression Guide](docs/ALPHA-GUIDE.md) — How to write alpha expressions and multi-line queries
-- [CLI Reference](docs/CLI.md) — All `alab` command options
-- [Storage Layout](docs/STORAGE.md) — Directory structure and design decisions
-- [Backtest Criteria](docs/BACKTEST.md) — WQ BRAIN submission requirements (planned)
+- [API Reference](docs/api/index.qmd)
+- [Operators](docs/operators.qmd)
+- [Operator Optimization Methodology](docs/reference/operator-optimization.qmd)
+- [Data Fields](docs/fields.qmd)
+- [Expression Guide](docs/guide.qmd)
+- [CLI Reference](docs/cli.qmd)
+- [Storage Layout](docs/reference/storage.qmd)
+- [Backtest Criteria](docs/reference/backtest.qmd)
 - [Testing](tests/README.md) — Test structure, markers, and fixtures
 
 ## Roadmap
 
 This project is under active development toward a full local WorldQuant BRAIN experience.
 
-- [x] **Data engine** — 66 fields from Alpaca + SEC EDGAR, survivorship-bias-free
-- [x] **Alpha engine** — 68 operators, WQ-style expression parser, auto-field loading
-- [ ] **Backtest engine** — Simulate and evaluate alphas against [WQ BRAIN submission criteria](docs/BACKTEST.md)
-- [ ] **WQ field translation** — Auto-translate local expressions to WQ BRAIN field names for direct copy-paste submission
+- [x] **Data engine** — 68 fields from Alpaca, SEC EDGAR and the security master
+- [x] **Alpha engine** — 68 operators with expression parsing and field auto-loading
+- [ ] **Backtest engine** — Simulator in [PR #53](https://github.com/dafu-zhu/alpha-lab/pull/53) pending [market-data acceptance](https://github.com/dafu-zhu/alpha-lab/issues/54)
+- [x] **WQ field translation** — Translate mapped fields and supply account-specific identifiers when needed
 - [ ] **More operators** — Expand operator coverage toward full WQ BRAIN parity
 - [ ] **More data fields** — Short interest, analyst estimates, ETF holdings, options-derived
 

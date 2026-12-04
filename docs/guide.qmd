@@ -75,6 +75,16 @@ trade_when(regime, signal, -1)
 
 Recognized field names are those in the [data field registry](fields.qmd). Operator names and user-defined variables are excluded from auto-loading.
 
+## Translate for BRAIN
+
+```python
+from alphalab.brain.translator import translate
+
+print(translate("rank(revenue / assets)"))  # rank(sales / assets)
+```
+
+For a field outside the bundled mappings, pass its BRAIN identifier in `field_mapping`. For example, if `account_gp` is the gross profit identifier in your account, use `translate("rank(gross_profit)", {"gross_profit": "account_gp"})`.
+
 ## Available Functions
 
 All 68 operators are available directly in expressions. See the [Operator Reference](operators.qmd) for the full list.

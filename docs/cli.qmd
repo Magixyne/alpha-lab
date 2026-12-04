@@ -16,6 +16,7 @@ uv run alab [OPTIONS]
 | `--fundamental` | Download SEC EDGAR financial statements |
 | `--top-3000` | Download monthly top 3000 universe snapshots |
 | `--features` | Build feature wide tables from raw data |
+| `--translate EXPR` | Print a local expression in BRAIN FASTEXPR |
 
 ## Options
 
@@ -40,6 +41,9 @@ uv run alab --ticks --start 2025 --end 2025
 
 # Rebuild feature tables after new data
 uv run alab --features
+
+# Translate without loading market data
+uv run alab --translate 'rank(revenue / assets)'
 
 # Force re-download fundamentals
 uv run alab --fundamental --overwrite

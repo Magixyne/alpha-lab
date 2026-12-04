@@ -25,7 +25,7 @@ $LOCAL_STORAGE_PATH/
 │       ├── returns.arrow
 │       ├── sales.arrow
 │       ├── sector.arrow                   # GICS sector labels
-│       └── ...                            # 66 feature fields total
+│       └── ...                            # 68 feature fields total
 ```
 
 ## Design Decisions
@@ -46,6 +46,6 @@ $LOCAL_STORAGE_PATH/
 |-----------|------|
 | Daily ticks | ~1.2 GB for 5000 symbols x 8 years |
 | Fundamentals | ~7.5 GB for 5000 symbols x 15 years |
-| Features | ~50 MB per field (66 fields = ~3.3 GB total) |
+| Features | ~50 MB per field (68 fields = ~3.4 GB total) |
 
 </div>

@@ -33,14 +33,23 @@ class FundamentalFeatureBuilder:
             filtered = df.filter(pl.col("concept") == concept)
             if len(filtered) == 0:
                 return security_id, None
-            # Deduplicate: keep last value per date
-            deduped = (
-                filtered.sort("as_of_date")
-                .group_by("as_of_date")
-                .agg(pl.col("value").last())
-            )
-            result = deduped.select(
-                pl.col("as_of_date").alias("Date"),
+            filtered = filtered.filter(pl.col("value").cast(pl.Float64).is_finite())
+            if "end" in filtered.columns:
+                end = pl.col("end")
+                end = end.str.to_date() if filtered.schema["end"] == pl.String else end.cast(pl.Date)
+                filtered = filtered.with_columns(
+                    end.fill_null(pl.col("as_of_date")).alias("end")
+                ).filter(pl.col("end") <= pl.col("as_of_date"))
+                # An amendment to an older period must not supersede a newer period.
+                filtered = (
+                    filtered.sort("as_of_date", "end", maintain_order=True)
+                    .unique("as_of_date", keep="last", maintain_order=True)
+                    .filter(pl.col("end").to_physical() == pl.col("end").to_physical().cum_max())
+                )
+            else:
+                filtered = filtered.unique("as_of_date", keep="last").sort("as_of_date")
+            result = filtered.select(
+                pl.col("as_of_date").alias("Date").set_sorted(),
                 pl.col("value").cast(pl.Float64).alias(security_id),
             )
             return security_id, result
@@ -56,8 +65,8 @@ class FundamentalFeatureBuilder:
         security_ids: list[str],
     ) -> pl.DataFrame:
         """Build wide table for a raw fundamental concept with forward-fill."""
-        calendar = pl.DataFrame({"Date": trading_days})
-        results: dict[str, pl.DataFrame] = {}
+        calendar = pl.DataFrame({"Date": pl.Series(trading_days, dtype=pl.Date)}).sort("Date")
+        results: dict[str, pl.Series] = {}
 
         with ThreadPoolExecutor(max_workers=20) as pool:
             futures = {
@@ -67,19 +76,9 @@ class FundamentalFeatureBuilder:
             for future in as_completed(futures):
                 sid, df = future.result()
                 if df is not None and len(df) > 0:
-                    results[sid] = df
+                    results[sid] = calendar.join_asof(df, on="Date", strategy="backward").get_column(sid)
 
-        wide = calendar.clone()
-        for sid, df in results.items():
-            wide = wide.join(df, on="Date", how="left")
-
-        # Sort columns for deterministic output, then forward-fill
-        sorted_cols = sorted(c for c in wide.columns if c != "Date")
-        wide = wide.select("Date", *sorted_cols)
-        if sorted_cols:
-            wide = wide.with_columns([pl.col(c).forward_fill() for c in sorted_cols])
-
-        return wide.sort("Date")
+        return calendar.with_columns(results[sid] for sid in sorted(results))
 
     # ── Arithmetic helpers ──
 

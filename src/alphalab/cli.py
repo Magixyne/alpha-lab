@@ -7,6 +7,7 @@ Commands:
     alab --fundamental          Download fundamentals only
     alab --top-3000             Download top 3000 universe only
     alab --features             Build feature wide tables only
+    alab --translate EXPR       Translate an expression into BRAIN FASTEXPR
 """
 
 import argparse
@@ -151,6 +152,7 @@ def main():
                         help="Download top 3000 universe")
     parser.add_argument("--features", action="store_true",
                         help="Build feature wide tables")
+    parser.add_argument("--translate", metavar="EXPR", help="Translate an expression into BRAIN FASTEXPR")
 
     # Options
     parser.add_argument("--start", type=int, default=2017,
@@ -163,6 +165,17 @@ def main():
     parser.add_argument("--max-workers", type=int, default=50)
 
     args = parser.parse_args()
+    if args.translate is not None:
+        if args.master or args.all or args.ticks or args.fundamental or args.top_3000 or args.features:
+            parser.error("--translate must be used without data commands")
+        from alphalab.brain.translator import translate
+        from alphalab.dsl import AlphaParseError
+
+        try:
+            print(translate(args.translate))
+        except AlphaParseError as exc:
+            parser.error(str(exc))
+        return
 
     import logging
     from alphalab.utils.logger import setup_logger

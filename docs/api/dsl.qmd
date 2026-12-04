@@ -9,7 +9,7 @@ For evaluating alpha expressions with custom data (not from AlphaLab storage), u
 `compute(expr, **variables)`
 
 ```python
-from alphalab.api.dsl import compute
+from alphalab.dsl import compute
 
 # Single variable
 result = compute("rank(-ts_delta(x, 5))", x=my_price_df)

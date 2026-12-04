@@ -6,6 +6,8 @@ title: "Operators"
 
 All operators work on wide DataFrames where the first column is the date and remaining columns are security values. Parameters named `x`, `y` are `pl.DataFrame` unless noted otherwise.
 
+For implementation details and benchmark methods, see [Operator Optimization Methodology](reference/operator-optimization.qmd).
+
 ---
 
 ## Time-Series (26)
@@ -95,7 +97,7 @@ Rolling quantile transform: rank in window then apply inverse CDF.
 - **driver** (`str`): `"gaussian"` (default) for inverse normal, `"uniform"` for linear mapping to `[-1, 1]`.
 
 ### `ts_regression(y, x, d, lag=0, rettype=0)`
-Rolling OLS regression of `y` on `x`. Partial windows allowed (min 2 samples).
+Rolling OLS regression of `y` on `x` over a complete window of `d` paired observations.
 - **lag** (`int`): Lag applied to `x` before regression (default: 0).
 - **rettype** (`int | str`): Output selection:
 

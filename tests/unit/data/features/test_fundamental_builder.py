@@ -37,6 +37,23 @@ class TestFundamentalBuilderRaw:
         assert "Date" in result.columns
         assert len(result) == len(trading_days)
 
+    def test_weekend_filing_and_late_comparative_report(self, tmp_path):
+        from alphalab.data.features.builders.fundamental import FundamentalFeatureBuilder
+
+        path = tmp_path / "data" / "raw" / "fundamental" / "SEC001" / "fundamental.parquet"
+        path.parent.mkdir(parents=True)
+        pl.DataFrame({
+            "as_of_date": ["2024-02-03", "2024-02-03", "2024-02-07", "2024-02-08"],
+            "end": ["2023-12-31", "2023-09-30", "2023-09-30", "2023-12-31"],
+            "concept": ["income"] * 4,
+            "value": [4.0, 2.0, 3.0, 5.0],
+        }).write_parquet(path)
+        sessions = [date(2024, 2, day) for day in (2, 5, 7, 8)]
+
+        result = FundamentalFeatureBuilder(str(tmp_path)).build_raw("income", "income", sessions, ["SEC001"])
+
+        assert result["SEC001"].to_list() == [None, 4.0, 4.0, 5.0]
+
 
 class TestFundamentalBuilderDerived:
     @pytest.fixture

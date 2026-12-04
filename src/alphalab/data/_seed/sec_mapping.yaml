@@ -13,6 +13,9 @@ cogs: # cost of revenue
 - us-gaap:CostOfGoodsSold
 - ifrs-full:CostOfSales
 - us-gaap:CostsAndExpenses
+gross_profit: # gross profit
+- us-gaap:GrossProfit
+- ifrs-full:GrossProfit
 operating_income: # operating income
 - us-gaap:OperatingIncomeLoss
 - ifrs-full:ProfitLossFromOperatingActivities
@@ -122,8 +125,7 @@ cashflow_invest: # cash flow from investing activities
 cashflow_fin: # cash flow from financing activities
 - us-gaap:NetCashProvidedByUsedInFinancingActivities
 - ifrs-full:CashFlowsFromUsedInFinancingActivities
-capex: # capital expenditures
-- us-gaap:CapitalExpendituresIncurredButNotYetPaid
+capex: # cash paid for property, plant and equipment
 - us-gaap:PaymentsToAcquirePropertyPlantAndEquipment
 - ifrs-full:PurchaseOfPropertyPlantAndEquipment
 - ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities
@@ -139,6 +141,8 @@ cashflow_dividends: # dividends paid (alias: cashflow_dividends)
 - us-gaap:DividendsCommonStockCash
 - ifrs-full:DividendsPaidOrdinaryShares
 - ifrs-full:DividendsPaidClassifiedAsFinancingActivities
+dividends_common_stock: # dividends declared on common stock
+- us-gaap:DividendsCommonStock
 sto_isu: # stock issuance
 - us-gaap:ProceedsFromIssuanceOfCommonStock
 - ifrs-full:ProceedsFromIssuingShares

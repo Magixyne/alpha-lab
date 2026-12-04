@@ -19,7 +19,7 @@ AlphaLab provides two main entry points for alpha research:
 
 ```python
 from alphalab.api.client import AlphaLabClient
-from alphalab.api.dsl import compute
+from alphalab.dsl import compute
 
 # Option 1: AlphaLabClient (auto-loads data)
 client = AlphaLabClient(data_path="/path/to/data")
@@ -52,6 +52,6 @@ dsl.compute(expr, **vars)
 
 ## See Also
 
-- [Data Fields](../fields.qmd) — 66 pre-built fields
+- [Data Fields](../fields.qmd) — 68 pre-built fields
 - [Operators](../operators.qmd) — 68 DSL operators
 - [Tutorials](../tutorials/01_quickstart.qmd) — Step-by-step examples

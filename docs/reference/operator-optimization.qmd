@@ -1,0 +1,56 @@
+---
+title: "Operator Optimization Methodology"
+---
+
+AlphaLab operators work on wide Polars DataFrames with one row per date and one value column per security. Time-series operators work down each security column. Cross-sectional and group operators work across securities on each date. The operator wrappers keep the date column and rebuild a wide result. [Operator reference](../operators.qmd) · [Operator source](https://github.com/dafu-zhu/alpha-lab/tree/main/src/alphalab/dsl/operators)
+
+## Time-Series Operators
+
+`ts_mean`, `ts_sum`, `ts_std`, `ts_min`, and `ts_max` delegate to native Polars rolling expressions. These accept partial windows with one non-null sample, except `ts_std`, which needs two and uses population standard deviation. `ts_count_nans` counts Polars nulls via `is_null()`.
+
+`ts_corr`, `ts_covariance`, and `ts_regression` use Numba kernels that subtract the outgoing pair and add the incoming pair to running sums and cross-products. After initialization, each update is $O(1)$, so a column of $n$ dates takes $O(n)$ work. Regression supports all ten return types. A positive `lag` pairs `y[t]` with `x[t - lag]`. For t-statistics and standard errors, the kernel derives the residual sum of squares as $SS_{yy} - SS_{xy}^2 / SS_{xx}$ and divides it by $d - 2$ to estimate residual variance.
+
+These three kernels require a full window of `d` pairs. Numeric nulls become `NaN` on conversion to NumPy, and a missing value in either series yields `NaN` until it leaves the window. Regression with positive `lag` starts at zero-based row `d - 1 + lag`. Zero predictor variance or insufficient degrees of freedom can also make an output undefined.
+
+`ts_product` maintains a running sum of log magnitudes and counts negatives, zeros, and missing values. It accepts partial windows and gives missing values precedence over zero. `ts_decay_linear(dense=False)` updates the weighted sum and ordinary sum together and propagates missing values across the full window. With `dense=True`, it uses Polars `rolling_map` with the default requirement of `d` non-null samples. [Polars `rolling_map`](https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.Expr.rolling_map.html)
+
+`ts_rank`, `ts_quantile`, `ts_arg_min`, and `ts_arg_max` use compiled window scans with $O(nd)$ work per column. They return `NaN` when the current value is missing and skip earlier missing values in the window. Rolling rank and quantile count strictly smaller observations, so ties get the same rank within a window. The arg operators require `d` rows and prefer the most recent occurrence of a tied extreme. A column thread pool runs independent security series. `days_from_last_change` also passes an explicit null mask so consecutive Polars nulls count as unchanged while each `NaN` resets the count.
+
+## Cross-Sectional and Group Operators
+
+- **Row reductions.** `zscore`, `winsorize`, `normalize`, and `scale` use NumPy row reductions and broadcasting. `zscore` ignores `NaN` when computing the mean and population standard deviation and returns `NaN` for a row with zero dispersion. `bucket` floors values to bucket boundaries and clips them with vectorized array operations.
+- **Ranking and encoding.** `rank` uses a row thread pool. With `rate=0` or fewer than 32 securities it assigns ordinal ranks using `argsort`. Equal values can receive different ranks. On wider inputs with positive `rate`, it samples bucket boundaries, and equal values land in the same bucket. `densify` also uses a row thread pool and assigns equal values the same consecutive code with `np.unique(..., return_inverse=True)`. Both operators exclude missing values from the ranking or encoding and return `NaN` at those positions.
+- **Quantile transforms.** `quantile` sorts nonmissing values per date inside a Numba `prange` loop. It assigns ordinal ranks, maps them into $[1/N, 1-1/N]$ for $N$ valid values, and applies the selected inverse CDF with `sigma`. The Gaussian path uses a rational approximation, the uniform path uses a linear transform, and the Cauchy path uses a tangent. A single valid value maps to zero, and missing entries produce `NaN`.
+- **Group operations.** The wrappers align security columns and encode string or categorical labels with a shared `pl.Enum`. The input rows must already be aligned by date. Kernels use integer group IDs on wide arrays, avoiding the intermediate rows of an unpivot, join, and pivot. For `group_neutralize`, each row accumulates group sums and counts before subtracting group means. Missing group labels or absent group columns are marked with `-1`, and `group_neutralize` returns `NaN` for those positions and for missing input values. `group_rank` assigns tied members distinct ranks in column order. `group_backfill` reuses row and group statistics, computes a winsorized fill once per group and row using only the current and preceding rows, and converts any remaining `NaN` to Polars nulls.
+- **Stateful signals.** `trade_when` runs a compiled scan per security through a column thread pool. A positive exit takes precedence and resets the carried value to `NaN`. A positive entry stores the current alpha, including a missing alpha. In the absence of a positive trigger, the previous value carries forward. A missing trigger does not fire.
+
+## Historical Benchmarks
+
+The February 27, 2026 baseline and intermediate thread-pool reports record 2,262 rows × 5,705 DataFrame columns, including the date. For example, the baseline records 1,840.79 s for `ts_regression` and the intermediate report records 264.30 s after column parallelization. The separate dated time-series report records 1,970.01 s for the same operator. The original benchmark script timed a single call with `tracemalloc` enabled. The intermediate verification script timed one call after a warmup. [Baseline report](https://github.com/dafu-zhu/alpha-lab/blob/main/reports/benchmark_baseline.json) · [Intermediate report](https://github.com/dafu-zhu/alpha-lab/blob/main/reports/benchmark_optimized.json) · [Dated report](https://github.com/dafu-zhu/alpha-lab/blob/main/reports/benchmark_2026-02-27.json)
+
+The later profiling notes in issue #50 report the following results on 4,455 rows × 4,887 securities. The profiling script warms both regression paths before measurement and times each quantile driver once, with no explicit quantile warmup. The quantile figures have an unspecified JIT cache state. Keep these measurements with their original workload and timing protocol. [Issue #50](https://github.com/dafu-zhu/alpha-lab/issues/50) · [Profiling script](https://github.com/dafu-zhu/alpha-lab/blob/main/scripts/profile_new_operators.py)
+
+<div class="table-wrapper">
+
+| Operator | Historical time |
+|----------|-----------------|
+| `ts_regression` with `d=20` | 0.37–0.50 s across the reported return types |
+| `ts_regression` with `d=20`, `lag=5` | 0.37 s for beta, 0.41 s for its t-statistic |
+| `quantile` | 0.38 s uniform, 0.83 s Gaussian, 0.42 s Cauchy |
+| `rank` | 0.57 s |
+| `densify` | 0.79 s |
+| `bucket` | 0.15 s for either reported bucket width |
+
+</div>
+
+## Benchmark One Operator
+
+From the repository root, run the Gaussian `quantile` benchmark on a seeded synthetic fixture of 1,000 rows × 1,000 securities with approximately 5% missing values. The test measures the full operator call, including DataFrame conversion and reconstruction. It runs one untimed warmup and reports the median of three timed calls in milliseconds. [Benchmark test](https://github.com/dafu-zhu/alpha-lab/blob/main/tests/performance/test_benchmark_operators.py)
+
+```bash
+uv run --group dev pytest -s tests/performance/test_benchmark_operators.py::test_quantile
+```
+
+For a before-and-after comparison, keep the input shape, missingness, dtype, operator arguments, package versions, machine, and thread settings fixed. Check outputs on small cases with partial windows, nulls, `NaN`, ties, and degenerate inputs. If profiling the warm call shows a bottleneck, time conversion, kernel execution, and result construction individually before choosing an optimization.
+
+To measure cold JIT latency, start a fresh process with `NUMBA_CACHE_DIR` pointing to an empty directory and time the first call after building the fixture. That time includes compilation and first-use initialization. A first call with a populated disk cache can instead include cache loading. Report cold latency separately from the warm median.

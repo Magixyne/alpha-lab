@@ -17,7 +17,7 @@ website:
         menu:
           - text: "Operators (68)"
             href: operators.qmd
-          - text: "Data Fields (66)"
+          - text: "Data Fields (68)"
             href: fields.qmd
           - text: "CLI"
             href: cli.qmd
@@ -46,6 +46,7 @@ website:
     - title: "Reference"
       contents:
         - operators.qmd
+        - reference/operator-optimization.qmd
         - fields.qmd
         - cli.qmd
         - reference/storage.qmd

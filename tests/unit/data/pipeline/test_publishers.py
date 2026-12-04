@@ -382,18 +382,17 @@ class TestDataPublishers:
         publisher, storage_client, data_collectors = _make_publisher()
         publisher.upload_fileobj = Mock()
 
-        # Mock data
         mock_df = pl.DataFrame({
-            'symbol': ['AAPL', 'AAPL'],
-            'as_of_date': ['2024-01-31', '2024-10-31'],
-            'accn': ['0000320193-24-000010', '0000320193-24-000078'],
-            'form': ['10-Q', '10-K'],
-            'concept': ['Assets', 'Assets'],
-            'value': [1000000, 1100000],
-            'start': [None, None],
-            'end': ['2024-01-31', '2024-10-31'],
-            'frame': ['CY2024Q1', 'CY2024Q4'],
-            'is_instant': [True, True]
+            'symbol': ['AAPL'] * 3,
+            'as_of_date': ['2024-01-31', '2024-10-31', '2024-10-31'],
+            'accn': ['0000320193-24-000010', '0000320193-24-000078', '0000320193-24-000077'],
+            'form': ['10-Q', '10-K/A', '10-K'],
+            'concept': ['Assets'] * 3,
+            'value': [1000000, 1100000, 1050000],
+            'start': [None] * 3,
+            'end': ['2024-01-31', '2024-10-31', '2024-10-31'],
+            'frame': ['CY2024Q1', 'CY2024Q4', 'CY2024Q4'],
+            'is_instant': [True] * 3,
         })
 
         data_collectors.collect_fundamental_long.return_value = mock_df

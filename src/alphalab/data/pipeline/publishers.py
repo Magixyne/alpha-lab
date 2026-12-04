@@ -230,7 +230,7 @@ class DataPublishers:
 
             # Calculate latest filing info for metadata tracking
             latest_date = combined_df.select(pl.col("as_of_date").max()).item()
-            latest_accn = combined_df.filter(pl.col("as_of_date") == latest_date).select("accn").unique().item()
+            latest_accn = combined_df.filter(pl.col("as_of_date") == latest_date)["accn"].max()
 
             buffer = io.BytesIO()
             combined_df.write_parquet(buffer)

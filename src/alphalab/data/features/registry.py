@@ -95,6 +95,8 @@ def _build_registry() -> dict[str, FieldSpec]:
     _fnd("operating_income")
     _fnd("sales")
     _fnd("capex")
+    _fnd("gross_profit")
+    _fnd("dividends_common_stock")
     _fnd("equity")
     _fnd("debt_lt")
     _fnd("assets_curr")

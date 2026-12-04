@@ -849,6 +849,41 @@ class TestParseDatapoints:
         assert result[0].start_date is None
 
 
+@pytest.mark.parametrize(("concept", "tag"), [
+    ("depre_amort", "DepreciationDepletionAndAmortization"),
+    ("capex", "PaymentsToAcquirePropertyPlantAndEquipment"),
+    ("gross_profit", "GrossProfit"),
+    ("dividends_common_stock", "DividendsCommonStock"),
+])
+def test_unframed_ytd_and_restated_quarter_use_their_own_filing_dates(concept, tag):
+    from alphalab.data.fundamental.client import EDGARDataSource
+
+    rows = [
+        ("2024-01-01", "2024-03-31", "2024-05-05", 10),
+        ("2024-01-01", "2024-06-30", "2024-08-05", 30),
+        ("2024-01-01", "2024-09-30", "2024-11-05", 60),
+        ("2024-01-01", "2024-12-31", "2025-02-05", 100),
+        ("2024-01-01", "2024-09-30", "2025-04-05", 70),
+        ("2024-01-01", "2024-12-31", "2025-04-05", 115),
+    ]
+    facts = [
+        {"start": start, "end": end, "filed": filed, "val": value, "form": "10-K", "accn": str(i)}
+        for i, (start, end, filed, value) in enumerate(reversed(rows))
+    ]
+    source = EDGARDataSource("0001", {"facts": {"us-gaap": {tag: {"units": {"USD": facts}}}}})
+
+    quarters = source.extract_concept(concept)
+
+    assert [(str(row.timestamp), str(row.start_date), row.value) for row in quarters] == [
+        ("2024-05-05", "2024-01-01", 10),
+        ("2024-08-05", "2024-04-01", 20),
+        ("2024-11-05", "2024-07-01", 30),
+        ("2025-02-05", "2024-10-01", 40),
+        ("2025-04-05", "2024-07-01", 40),
+        ("2025-04-05", "2024-10-01", 45),
+    ]
+
+
 class TestEDGARDataSource:
     """Test EDGARDataSource class"""
 

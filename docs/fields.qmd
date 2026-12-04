@@ -2,9 +2,9 @@
 title: "Data Fields"
 ---
 
-66 pre-built data fields stored as wide matrices (Date × security_id) in Arrow IPC format at `data/features/{field}.arrow`. Use any field name directly in alpha expressions.
+68 pre-built data fields stored as wide matrices (Date × security_id) in Arrow IPC format at `data/features/{field}.arrow`. Use any field name directly in alpha expressions.
 
-Source: [`src/alphalab/features/registry.py`](https://github.com/dafu-zhu/alpha-lab/blob/main/src/alphalab/features/registry.py)
+Source registry. [`src/alphalab/data/features/registry.py`](https://github.com/dafu-zhu/alpha-lab/blob/main/src/alphalab/data/features/registry.py)
 
 ---
 
@@ -44,9 +44,9 @@ Derived from direct price/volume fields at build time.
 
 ---
 
-## Fundamental (38)
+## Fundamental (40)
 
-Raw concepts from SEC EDGAR XBRL filings (2009+). Forward-filled across trading days after point-in-time alignment.
+Raw concepts from SEC EDGAR XBRL filings (2009+). Duration facts are normalized to fiscal quarters using filings available on each filing date. A value becomes eligible on its filing date and carries forward to later sessions until superseded by the same or a newer fiscal period. Filings dated outside a trading session appear on the next session. This is date-level alignment. Use a one-session signal delay when trading on reports that may have been filed after the close.
 
 <div class="table-wrapper">
 
@@ -58,7 +58,9 @@ Raw concepts from SEC EDGAR XBRL filings (2009+). Forward-filled across trading 
 | `liabilities` | liabilities | Total liabilities | us-gaap:Liabilities<br>ifrs-full:Liabilities |
 | `operating_income` | operating_income | Operating income | us-gaap:OperatingIncomeLoss<br>ifrs-full:ProfitLossFromOperatingActivities |
 | `sales` | sales | Total revenue | us-gaap:SalesRevenueNet<br>us-gaap:Revenues<br>ifrs-full:Revenue<br>us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax |
-| `capex` | capex | Capital expenditures | us-gaap:CapitalExpendituresIncurredButNotYetPaid<br>us-gaap:PaymentsToAcquirePropertyPlantAndEquipment<br>ifrs-full:PurchaseOfPropertyPlantAndEquipment |
+| `capex` | capex | Cash paid to acquire PP&E | us-gaap:PaymentsToAcquirePropertyPlantAndEquipment<br>ifrs-full:PurchaseOfPropertyPlantAndEquipment<br>ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities |
+| `gross_profit` | — | Gross profit | us-gaap:GrossProfit<br>ifrs-full:GrossProfit |
+| `dividends_common_stock` | — | Common stock dividends declared | us-gaap:DividendsCommonStock |
 | `equity` | equity | Total stockholders' equity | us-gaap:StockholdersEquity<br>ifrs-full:Equity |
 | `debt_lt` | debt_lt | Long-term debt | us-gaap:LongTermDebt<br>us-gaap:LongTermDebtNoncurrent<br>ifrs-full:LongtermBorrowings |
 | `assets_curr` | assets_curr | Current assets | us-gaap:AssetsCurrent<br>us-gaap:PrepaidExpenseAndOtherAssetsCurrent<br>ifrs-full:CurrentAssets |
@@ -139,7 +141,7 @@ Categorical labels from SecurityMaster. Constant per security across all trading
 
 </div>
 
-GICS classifications sourced from yfinance, mapped via `configs/morningstar_to_gics.yaml`.
+GICS classifications come from yfinance and use the bundled `src/alphalab/data/_seed/morningstar_to_gics.yaml` mapping.
 
 ---
 
@@ -151,10 +153,10 @@ GICS classifications sourced from yfinance, mapped via `configs/morningstar_to_g
 |----------|-------|
 | Price / Volume (direct) | 6 |
 | Price / Volume (computed) | 4 |
-| Fundamental | 38 |
+| Fundamental | 40 |
 | Derived | 14 |
 | Group | 4 |
-| **Total** | **66** |
+| **Total** | **68** |
 
 </div>
 
@@ -170,7 +172,7 @@ All fields are written as Arrow IPC files at `$LOCAL_STORAGE_PATH/data/features/
 - **Build order:** Topological sort ensures dependencies are built before derived fields
 
 ```python
-from alphalab.features.registry import ALL_FIELDS, get_build_order
+from alphalab.data.features.registry import ALL_FIELDS, get_build_order
 
 # List all field names
 print(sorted(ALL_FIELDS.keys()))
@@ -178,3 +180,13 @@ print(sorted(ALL_FIELDS.keys()))
 # Get dependency-safe build order
 order = get_build_order()
 ```
+
+## Coverage audit
+
+Measure coverage on the 800 securities with the highest mean daily price times share volume over the 20 sessions ending on the audit date. A security needs valid bars for all 20 sessions. Use `$LOCAL_STORAGE_PATH` or pass `--data-path`.
+
+```bash
+uv run python -m alphalab.data.features.coverage --as-of 2025-12-31
+```
+
+Omit `--as-of` to audit the latest close date. The report shows coverage and affected factor families for each required field. The command exits with status 1 if the universe is smaller than 800, a required artifact is missing, or any field has coverage of 90% or less.

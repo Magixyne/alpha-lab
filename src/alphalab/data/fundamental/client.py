@@ -4,6 +4,7 @@ from urllib3.util.retry import Retry
 from alphalab.models import FndDataPoint, DataSource
 import datetime as dt
 from typing import List, Optional, Dict
+from bisect import bisect_right, insort
 from pathlib import Path
 from collections import defaultdict
 import json
@@ -17,14 +18,16 @@ load_dotenv()
 # Set via environment variable SEC_USER_AGENT or fallback to placeholder
 HEADER = {'User-Agent': os.getenv('SEC_USER_AGENT', 'your_name@example.com')}
 
-FIELD_CONFIG_PATH = Path("configs/sec_mapping.yaml")
+FIELD_CONFIG_PATH = Path(__file__).resolve().parents[1] / "_seed" / "sec_mapping.yaml"
 
-with open(FIELD_CONFIG_PATH) as file:
+with FIELD_CONFIG_PATH.open(encoding="utf-8") as file:
     MAPPINGS = yaml.safe_load(file)
 
 DURATION_CONCEPTS = {
     "sales",
+    "revenue",
     "cogs",
+    "gross_profit",
     "operating_income",
     "income",
     "pretax_income",
@@ -34,10 +37,13 @@ DURATION_CONCEPTS = {
     "sga_expense",
     "depre_amort",
     "cashflow_op",
+    "cashflow",
     "cashflow_invest",
     "cashflow_fin",
     "capex",
     "dividend",
+    "cashflow_dividends",
+    "dividends_common_stock",
     "sto_isu",
     "invest_activity_other",
     "income_before_extra",
@@ -107,14 +113,12 @@ def extract_concept(facts: dict, concept: str) -> Optional[dict]:
                 merged['units'][unit_type] = []
             merged['units'][unit_type].extend(unit_data)
 
-    # Deduplicate data points by (accn, frame, filed) to avoid double-counting
-    # This handles edge cases where the same data might appear under multiple tags
+    # Preserve different reporting periods in the same filing. Keep the first
+    # mapped tag when two tags describe the same period in that filing.
     for unit_type in merged['units']:
         seen = {}
         for dp in merged['units'][unit_type]:
-            # Use accn (filing accession number) + frame + filed as unique key
-            key = (dp.get('accn'), dp.get('frame'), dp.get('filed'))
-            # Keep the first occurrence (or could use latest filed date if needed)
+            key = (dp.get('accn'), dp.get('start'), dp.get('end'), dp.get('filed'), dp.get('frame'))
             if key not in seen:
                 seen[key] = dp
         merged['units'][unit_type] = list(seen.values())
@@ -193,100 +197,76 @@ class FundamentalExtractor:
     """Extracts specific fields from SEC EDGAR response data"""
 
     def _normalize_duration_raw(self, raw_data: List[dict]) -> List[dict]:
-        """
-        Normalize duration metrics to per-quarter values using start/end dates.
-        """
-        def _pick_frame(frames: Dict[str, dict], base: str) -> Optional[dict]:
-            exact = frames.get(base)
-            if exact is not None:
-                return exact
-            inst = frames.get(f"{base}I")
-            if inst is not None:
-                return inst
-            for key, item in frames.items():
-                if key.startswith(base):
-                    return item
+        """Emit quarter values using only reports available on each filing date."""
+        by_filing: dict[dt.date, dict[dt.date, dict[dt.date, dict]]] = defaultdict(
+            lambda: defaultdict(dict)
+        )
+        for point in raw_data:
+            if not all(point.get(key) for key in ("start", "end", "filed")):
+                continue
+            start, end, filed = (dt.date.fromisoformat(point[key]) for key in ("start", "end", "filed"))
+            if start <= end <= filed:
+                by_filing[filed][end].setdefault(start, point)
+
+        cumulative: dict[dt.date, dict[dt.date, dict]] = defaultdict(dict)
+        quarters: dict[dt.date, tuple[dt.date, dict]] = {}
+        quarter_ends: list[dt.date] = []
+        normalized = []
+        for _, reporting_periods in sorted(by_filing.items()):
+            for end, intervals in sorted(reporting_periods.items()):
+                for start, point in intervals.items():
+                    cumulative[start][end] = point
+
+                # Prefer a directly reported quarter over one derived from YTD values.
+                for start in sorted(intervals, reverse=True):
+                    point = intervals[start]
+                    days = (end - start).days + 1
+                    if 70 <= days <= 112:
+                        quarter_start, quarter = start, point
+                    elif 150 <= days <= 380:
+                        prior = self._previous_ytd(start, end, cumulative[start], quarters, quarter_ends)
+                        if prior is None:
+                            continue
+                        prior_end, prior_value = prior
+                        quarter_start = prior_end + dt.timedelta(days=1)
+                        quarter = dict(point, start=quarter_start.isoformat(), val=point["val"] - prior_value)
+                    else:
+                        continue
+
+                    if end not in quarters:
+                        insort(quarter_ends, end)
+                    quarters[end] = quarter_start, quarter
+                    normalized.append(quarter)
+                    break
+
+        return normalized
+
+    @staticmethod
+    def _previous_ytd(
+        start: dt.date,
+        end: dt.date,
+        cumulative: dict[dt.date, dict],
+        quarters: dict[dt.date, tuple[dt.date, dict]],
+        quarter_ends: list[dt.date],
+    ) -> tuple[dt.date, float] | None:
+        """Find a prior YTD fact or reconstruct it from contiguous quarters."""
+        candidates = [day for day in cumulative if 70 <= (end - day).days <= 112 and day >= start]
+        if candidates:
+            prior_end = max(candidates)
+            return prior_end, cumulative[prior_end]["val"]
+
+        index = bisect_right(quarter_ends, end - dt.timedelta(days=70)) - 1
+        if index < 0 or (end - quarter_ends[index]).days > 112:
             return None
-
-        # Derive Q4 from the annual frame using that year’s Q1–Q3 only.
-        by_frame_year: Dict[int, List[dict]] = defaultdict(list)
-        for dp in raw_data:
-            start = dp.get("start")
-            end = dp.get("end")
-            filed = dp.get("filed")
-            frame = dp.get("frame")
-            if not start or not end or not filed or not frame:
-                continue
-
-            start_date = dt.datetime.strptime(start, "%Y-%m-%d").date()
-            end_date = dt.datetime.strptime(end, "%Y-%m-%d").date()
-            filed_date = dt.datetime.strptime(filed, "%Y-%m-%d").date()
-            duration_days = (end_date - start_date).days
-            frame_year = int(frame[2:6])
-
-            by_frame_year[frame_year].append(
-                {
-                    "dp": dp,
-                    "start_date": start_date,
-                    "end_date": end_date,
-                    "filed_date": filed_date,
-                    "duration_days": duration_days,
-                    "frame": frame,
-                }
-            )
-
-        normalized: List[dict] = []
-        for items in by_frame_year.values():
-            items.sort(key=lambda item: item["filed_date"])
-
-            latest_by_frame: Dict[str, dict] = {}
-            for item in items:
-                frame = item["frame"]
-                prev = latest_by_frame.get(frame)
-                if prev is None or item["filed_date"] > prev["filed_date"]:
-                    latest_by_frame[frame] = item
-
-            # stores quarterly frames that are already standalone (Q1–Q4)
-            standalone_frames: Dict[str, dict] = {}
-            # stores full‑year frames (used to derive Q4 for duration concepts)
-            annual_frames: Dict[str, dict] = {}
-            for frame, item in latest_by_frame.items():
-                if any (q in frame for q in ('Q1', 'Q2', 'Q3', 'Q4')):
-                    standalone_frames[frame] = item
-                else:
-                    annual_frames[frame] = item
-
-            for frame, item in latest_by_frame.items():
-                dp = item["dp"]
-                if any (q in frame for q in ('Q1', 'Q2', 'Q3', 'Q4')):
-                    normalized.append(dp)
-                    continue
-                if frame in annual_frames:
-                    year = frame[2:6]
-                    q1 = _pick_frame(standalone_frames, f"CY{year}Q1")
-                    q2 = _pick_frame(standalone_frames, f"CY{year}Q2")
-                    q3 = _pick_frame(standalone_frames, f"CY{year}Q3")
-                    if q1 and q2 and q3:
-                        adjusted = dict(dp)
-                        adjusted["val"] = (
-                            float(dp["val"])
-                            - float(q1["dp"]["val"])
-                            - float(q2["dp"]["val"])
-                            - float(q3["dp"]["val"])
-                        )
-                        adjusted["start"] = (q3["end_date"] + dt.timedelta(days=1)).isoformat()
-                        normalized.append(adjusted)
-
-        deduped = {}
-        for dp in normalized:
-            frame = dp.get("frame")
-            filed = dp.get("filed")
-            if not frame or not filed:
-                continue
-            key = (filed, frame)
-            deduped[key] = dp
-
-        return list(deduped.values())
+        prior_end = cursor = quarter_ends[index]
+        value = 0
+        while cursor >= start and cursor in quarters:
+            quarter_start, point = quarters[cursor]
+            value += point["val"]
+            if quarter_start == start:
+                return prior_end, value
+            cursor = quarter_start - dt.timedelta(days=1)
+        return None
 
     def extract_field(self, facts_response: dict, field: str, fact_type: str, cik: str) -> List[dict]:
         """
@@ -375,7 +355,7 @@ class FundamentalExtractor:
                 start_date=start_date,
                 end_date=end_date,
                 frame=dp.get('frame'),
-                is_instant=bool(dp.get('frame') and 'I' in dp.get('frame', '')),
+                is_instant=start_date is None or (dp.get('frame') or '').endswith('I'),
                 form=form,
                 accn=dp.get('accn')
             )
@@ -428,11 +408,9 @@ class EDGARDataSource(DataSource):
 
         normalize_duration = concept in DURATION_CONCEPTS
 
-        return self.extractor.parse_datapoints(
-            raw_data,
-            normalize_duration=normalize_duration,
-            require_frame=True
-        )
+        # CompanyFacts frames can be assigned only to a later comparative filing.
+        # Original filings and amendments remain usable without a frame.
+        return self.extractor.parse_datapoints(raw_data, normalize_duration=normalize_duration)
 
     def get_coverage_period(self) -> tuple[str, str]:
         return ("2009-01-01", "2099-12-31")  # EDGAR coverage

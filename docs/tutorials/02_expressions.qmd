@@ -53,8 +53,10 @@ Store intermediate results for cleaner code.
 
 ```{python}
 #| eval: false
-# Scale signal to sum to 1
-alpha = client.query("scale(rank(ts_delta(close, 5)))", symbols=SYMBOLS, start=START, end=END)
+alpha = client.query("""
+momentum = rank(ts_delta(close, 5));
+scale(momentum)
+""", symbols=SYMBOLS, start=START, end=END)
 print(alpha.head())
 ```
 
