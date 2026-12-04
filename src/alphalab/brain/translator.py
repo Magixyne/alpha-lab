@@ -24,8 +24,17 @@ _FIELD_MAP = {
     "cash_st": "cash",
     "cashflow_dividends": "dividend",
 }
-_OPERATOR_MAP = {"ts_std": "ts_std_dev", "and_": "and", "or_": "or", "not_": "not"}
+_OPERATOR_MAP = {
+    "ts_std": "ts_std_dev", "and_": "and", "or_": "or", "not_": "not",
+    "lt": "less", "le": "less_equal", "gt": "greater", "ge": "greater_equal",
+    "eq": "equal", "ne": "not_equal",
+}
+_BINARY_CALLS = {ast.Pow: "power", ast.BitAnd: "and", ast.BitOr: "or"}
 _IDENTIFIER = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*\Z")
+
+
+def _operator_call(name: str, *args: ast.expr) -> ast.Call:
+    return ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=list(args), keywords=[])
 
 
 class _FieldTranslator(ast.NodeTransformer):
@@ -49,6 +58,25 @@ class _FieldTranslator(ast.NodeTransformer):
             if target in self.locals:
                 raise AlphaParseError(f"BRAIN field {target!r} is already bound as a variable")
             node.id = target
+        return node
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        name = _BINARY_CALLS.get(type(node.op))
+        if name is not None:
+            return _operator_call(name, self.visit(node.left), self.visit(node.right))
+        return self.generic_visit(node)
+
+    def visit_IfExp(self, node: ast.IfExp) -> ast.Call:
+        return _operator_call("if_else", self.visit(node.test), self.visit(node.body), self.visit(node.orelse))
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        if isinstance(node.op, ast.Invert):
+            return _operator_call("not", self.visit(node.operand))
+        return self.generic_visit(node)
+
+    def visit_Constant(self, node: ast.Constant) -> ast.expr:
+        if isinstance(node.value, bool):
+            return ast.Name(id=str(node.value).lower(), ctx=ast.Load())
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.Call:

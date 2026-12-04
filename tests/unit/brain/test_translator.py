@@ -26,3 +26,13 @@ def test_requires_explicit_identifier_for_unmapped_fields():
 def test_rejects_an_alias_captured_by_local_assignment():
     with pytest.raises(AlphaParseError, match="already bound"):
         translate("sales = close; rank(revenue + sales)")
+
+
+def test_translates_comparison_calls_to_their_brain_names():
+    assert translate("and_(gt(revenue, 0), le(assets, 5))") == "and(greater(sales, 0), less_equal(assets, 5))"
+
+
+def test_translates_python_power_and_ternary_into_fast_expression_calls():
+    assert translate("revenue ** 2 if (close > 0) & ~(assets < 0) else 0") == (
+        "if_else(and(close > 0, not(assets < 0)), power(sales, 2), 0)"
+    )
