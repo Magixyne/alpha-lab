@@ -31,7 +31,7 @@ You can find more about the API in the [API reference](docs/API.md), and the ful
 
 ## Features
 
-- **68 operators** across time-series, cross-sectional, group, arithmetic, logical, and transformational categories — aligned with [WQ BRAIN conventions](https://platform.worldquantbrain.com/learn/documentation/discover-brain/operators-702). Full reference in [docs/OPERATORS.md](docs/OPERATORS.md).
+- **79 operators** across time-series, cross-sectional, group, vector, arithmetic, logical, and transformational categories. See the [operator reference](docs/operators.qmd).
 - **66 data fields** — price/volume, 30+ fundamentals, derived ratios, and GICS classifications, all pre-built as wide matrices (Date x security_id). Full reference in [docs/FIELDS.md](docs/FIELDS.md).
 - **Zero latency** — data lives on disk, not across a wire. Expression evaluation runs in-process on Arrow columnar memory.
 - **Zero cost** — no API metering, no compute credits, no data transfer fees. All sources are free ([Alpaca](https://alpaca.markets/), [SEC EDGAR](https://www.sec.gov/edgar)).
@@ -88,15 +88,18 @@ client.query("rank(-ts_delta(close, 5))")
 result = dsl.compute("rank(x - y)", x=my_close_df, y=my_vwap_df)
 ```
 
+Run `uv run alab serve` to edit expressions, inspect intermediate values, chart backtest results, and save versions locally. See the [dashboard guide](docs/reference/dashboard.qmd) for the required lake data.
+
 ## Documentation
 
 - [API Reference](docs/API.md) — `AlphaLabClient` methods: `get()`, `query()`, `lookup()`, `universe()`
-- [Operators](docs/OPERATORS.md) — Full reference for all 68 operators with signatures
+- [Operators](docs/operators.qmd) — Operator signatures and behavior
 - [Data Fields](docs/FIELDS.md) — 66 fields with categories and XBRL mappings
 - [Expression Guide](docs/ALPHA-GUIDE.md) — How to write alpha expressions and multi-line queries
 - [CLI Reference](docs/CLI.md) — All `alab` command options
 - [Storage Layout](docs/STORAGE.md) — Directory structure and design decisions
-- [Backtest Criteria](docs/BACKTEST.md) — WQ BRAIN submission requirements (planned)
+- [Backtest and Alpha101](docs/reference/backtest.qmd) — Local simulation and acceptance checks
+- [Local Dashboard](docs/reference/dashboard.qmd) — Run and version expressions in your browser
 - [Testing](tests/README.md) — Test structure, markers, and fixtures
 
 ## Roadmap
@@ -104,11 +107,11 @@ result = dsl.compute("rank(x - y)", x=my_close_df, y=my_vwap_df)
 This project is under active development toward a full local WorldQuant BRAIN experience.
 
 - [x] **Data engine** — 66 fields from Alpaca + SEC EDGAR, survivorship-bias-free
-- [x] **Alpha engine** — 68 operators, WQ-style expression parser, auto-field loading
-- [ ] **Backtest engine** — Simulate and evaluate alphas against [WQ BRAIN submission criteria](docs/BACKTEST.md)
+- [x] **Alpha engine** — 79 operators, FASTEXPR parsing, and field auto-loading
+- [ ] **Backtest engine** — Simulator and dashboard available on this branch. [PR #53 acceptance](https://github.com/dafu-zhu/alpha-lab/issues/54) tracks calibration and market-data verification.
 - [ ] **WQ field translation** — Auto-translate local expressions to WQ BRAIN field names for direct copy-paste submission
-- [ ] **More operators** — Expand operator coverage toward full WQ BRAIN parity
-- [ ] **More data fields** — Short interest, analyst estimates, ETF holdings, options-derived
+- [ ] **More operators** — Jump decay and the two turnover-targeted operators need reference results for their calibration.
+- [ ] **More data fields** — The [M3 data plan](docs/superpowers/plans/2026-12-04-alphalab-m3.md) covers point-in-time fundamentals, analyst estimates and risk. Short interest, ETF holdings and option-derived fields require their own source validation.
 
 ## Development
 

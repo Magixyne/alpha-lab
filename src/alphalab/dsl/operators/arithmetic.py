@@ -459,6 +459,16 @@ def reverse(x: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def to_nan(x: pl.DataFrame, value: float = 0.0, reverse: bool = False) -> pl.DataFrame:
+    """Replace matches with NaN or fill missing values with ``value`` when reversed."""
+    cells = pl.col(_get_value_cols(x)).cast(pl.Float64)
+    if reverse:
+        transformed = cells.fill_nan(value).fill_null(value)
+    else:
+        transformed = pl.when(cells == value).then(float("nan")).otherwise(cells).name.keep()
+    return x.select(x.columns[0], transformed)
+
+
 def _densify_row(row: np.ndarray) -> np.ndarray:
     """Densify a single row: remap values to consecutive integers 0..n-1."""
     valid_mask = ~np.isnan(row)

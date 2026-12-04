@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import polars as pl
 
+from alphalab.dsl.validation import _validate_alignment
+
 
 def _get_value_cols(df: pl.DataFrame) -> list[str]:
     """Get value columns (all except first which is date)."""
@@ -377,6 +379,43 @@ def winsorize(x: pl.DataFrame, std: float = 4.0) -> pl.DataFrame:
         date_col: x[date_col],
         **{col: result[:, j] for j, col in enumerate(value_cols)}
     })
+
+
+def scale_down(x: pl.DataFrame, constant: float = 0.0) -> pl.DataFrame:
+    """Map each row's range to [0, 1], then subtract ``constant``."""
+    cols = _get_value_cols(x)
+    if not cols:
+        return x
+    values = finite_values(x, cols)
+    valid = ~np.isnan(values)
+    low = np.min(values, where=valid, initial=np.inf, axis=1, keepdims=True)
+    high = np.max(values, where=valid, initial=-np.inf, axis=1, keepdims=True)
+    spread = high - low
+    spread[spread <= 0] = np.nan
+    values -= low
+    values /= spread
+    values -= constant
+    return pl.DataFrame(values, schema=cols, orient="row").insert_column(0, x.to_series(0))
+
+
+def vector_neut(x: pl.DataFrame, y: pl.DataFrame) -> pl.DataFrame:
+    """Remove the projection of each row of ``x`` onto the matching row of ``y``."""
+    _validate_alignment(x, y)
+    if not x.to_series(0).equals(y.to_series(0)):
+        raise ValueError("vector_neut requires matching dates")
+    cols = _get_value_cols(x)
+    if not cols:
+        return x
+    values, direction = finite_values(x, cols), finite_values(y, cols)
+    valid = ~np.isnan(values) & ~np.isnan(direction)
+    direction[~valid] = 0.0
+    values[~valid] = 0.0
+    denominator = np.einsum("ij,ij->i", direction, direction)
+    projection = np.einsum("ij,ij->i", values, direction)
+    np.divide(projection, denominator, out=projection, where=denominator > 0)
+    values -= projection[:, None] * direction
+    values[~valid] = np.nan
+    return pl.DataFrame(values, schema=cols, orient="row").insert_column(0, x.to_series(0))
 
 
 def bucket(x: pl.DataFrame, range_spec: str) -> pl.DataFrame:

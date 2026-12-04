@@ -13,14 +13,20 @@ import textwrap
 
 from alphalab.dsl import AlphaParseError
 
-BRAIN_TO_LOCAL = {"ts_std_dev": "ts_std", "and": "and_", "or": "or_", "not": "not_"}
+BRAIN_TO_LOCAL = {
+    "ts_std_dev": "ts_std", "and": "and_", "or": "or_", "not": "not_",
+    "less": "lt", "less_equal": "le", "greater": "gt", "greater_equal": "ge",
+    "equal": "eq", "not_equal": "ne",
+}
 
 _CALL = re.compile(r"\b([A-Za-z_]\w*)(?=\s*\()")
+_BOOLEAN = re.compile(r"\b(true|false)\b")
 
 
 def prepare(expr: str) -> str:
     """Return DSL source for a BRAIN expression: BRAIN operator names mapped via ``BRAIN_TO_LOCAL``."""
     src = textwrap.dedent(expr).strip()
+    src = _BOOLEAN.sub(lambda match: match[0].capitalize(), src)
     return _CALL.sub(lambda m: BRAIN_TO_LOCAL.get(m.group(1), m.group(1)), src)
 
 

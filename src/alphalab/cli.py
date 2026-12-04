@@ -15,6 +15,7 @@ Commands:
     alab pool add|today|show|record  Private factor pool: evaluate and admit, daily BRAIN-UI export, inspect, record feedback
     alab sim calibrate         Grid-search simulator conventions against BRAIN ([--grid-size smoke] [--dry-run] [--resume]); exit 1 on FAIL
     alab sim alpha101           Simulate the 101 Formulaic Alphas, write/upload alphalab/reports/alpha101_baseline_<date>.parquet ([--smoke]); exit 1 unless all run and trade
+    alab serve                 Run the local alpha dashboard on loopback
 """
 
 import argparse
@@ -286,6 +287,31 @@ def _cmd_pool_record(args) -> int:
     return _pool_cli().cmd_record(args)
 
 
+def _configure_serve(parser) -> None:
+    parser.add_argument("--port", type=int, default=8888, help="Loopback port (default: 8888)")
+    parser.add_argument("--root", type=Path, help="Override LOCAL_STORAGE_PATH for data and the alpha journal")
+
+
+def _cmd_serve(args) -> int:
+    import sqlite3
+
+    import polars as pl
+    import uvicorn
+
+    from alphalab.dashboard.app import create_app
+
+    if not 1 <= args.port <= 65535:
+        print("alab serve: --port must be between 1 and 65535", file=sys.stderr)
+        return 2
+    try:
+        app = create_app(args.root or _get_local_storage_path())
+    except (OSError, ValueError, sqlite3.Error, pl.exceptions.PolarsError) as exc:
+        print(f"alab serve: {exc}", file=sys.stderr)
+        return 1
+    uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False)
+    return 0
+
+
 # Subcommand groups. To add `alab <group> <name>`: add a handler above and one entry here:
 # {group: {name: (help, handler(args) -> int | None)}} or (help, handler, configure(parser)) to add arguments.
 SUBCOMMANDS = {
@@ -314,6 +340,9 @@ SUBCOMMANDS = {
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="alab", description="AlphaLab CLI")
     groups = parser.add_subparsers(dest="group", required=True)
+    serve = groups.add_parser("serve", help="Run the local alpha dashboard")
+    _configure_serve(serve)
+    serve.set_defaults(handler=_cmd_serve)
     for group, commands in SUBCOMMANDS.items():
         if not commands:
             continue
@@ -333,7 +362,7 @@ def _run_subcommand(argv: list[str]) -> int:
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in SUBCOMMANDS:
+    if len(sys.argv) > 1 and sys.argv[1] in (*SUBCOMMANDS, "serve"):
         return _run_subcommand(sys.argv[1:])
 
     parser = argparse.ArgumentParser(

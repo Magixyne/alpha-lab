@@ -135,6 +135,8 @@ class SafeEvaluator(ast.NodeVisitor):
         self,
         variables: dict[str, AlphaLike],
         ops: Any | None = None,
+        *,
+        inspect_assignment: Callable[[str, Any], None] | None = None,
     ) -> None:
         """Initialize evaluator.
 
@@ -144,6 +146,7 @@ class SafeEvaluator(ast.NodeVisitor):
         """
         self.variables = variables
         self.ops = ops
+        self._inspect_assignment = inspect_assignment
         # Track which functions are operator functions (for Alpha unwrapping)
         self._op_funcs: set[int] = set()
         if ops is not None:
@@ -164,7 +167,10 @@ class SafeEvaluator(ast.NodeVisitor):
         """Handle variable assignment: x = expr."""
         value = self.visit(node.value)
         if isinstance(node.targets[0], ast.Name):
-            self.variables[node.targets[0].id] = value
+            name = node.targets[0].id
+            self.variables[name] = value
+            if self._inspect_assignment is not None:
+                self._inspect_assignment(name, value)
         return value
 
     def visit_Expr(self, node: ast.Expr) -> Any:
@@ -346,6 +352,8 @@ def _evaluate(
     expr: str,
     variables: dict[str, AlphaLike],
     ops: Any | None = None,
+    *,
+    inspect_assignment: Callable[[str, Any], None] | None = None,
 ) -> Alpha:
     """Internal: evaluate expression (single or multi-line).
 
@@ -376,7 +384,7 @@ def _evaluate(
     if ops is not None:
         eval_vars["ops"] = ops
 
-    evaluator = SafeEvaluator(eval_vars, ops)
+    evaluator = SafeEvaluator(eval_vars, ops, inspect_assignment=inspect_assignment)
     result = evaluator.visit(tree)
 
     if isinstance(result, Alpha):

@@ -42,13 +42,15 @@ unitHandling is not checked (warn-only in the spec); nanHandling ON is not imple
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 import numpy as np
 import polars as pl
 
-from alphalab.dsl import compute
+from alphalab.dsl import Alpha, compute, operators
+from alphalab.dsl.parser import _evaluate
 from alphalab.sim.expr import prepare, referenced_fields
 from alphalab.sim.settings import Conventions, SimSettings
 from alphalab.sim.store import FeatureStore
@@ -177,7 +179,8 @@ def _kept(days: np.ndarray, start: date, windows: tuple[tuple[str, str], ...]) -
 
 
 def _weights(
-    expr: str, settings: SimSettings, store: FeatureStore, conv: Conventions, universe: str, lo: date, hi: date
+    expr: str, settings: SimSettings, store: FeatureStore, conv: Conventions, universe: str, lo: date, hi: date,
+    inspect_output: Callable[[str, pl.DataFrame, pl.DataFrame], None] | None = None,
 ) -> tuple[list[str], np.ndarray]:
     """Steps 1-9 on the store window [lo, hi]: its columns and the truncated dollar weights (NaN-free)."""
     rows, delay, book = len(store.sessions(lo, hi)), settings.delay, conv.booksize
@@ -190,9 +193,21 @@ def _weights(
         df = _shift(store.load(src, lo, hi, adjust=conv.price_adjustment), delay)
         return _mask(df, member) if mask_inputs and name not in GROUP_INPUTS else df
 
-    out = compute(prepare(expr), **{f: field(f) for f in sorted(referenced_fields(expr, store.fields()))})
+    source = prepare(expr)
+    inputs = {f: field(f) for f in sorted(referenced_fields(expr, store.fields()))}
+    if inspect_output is None:
+        out = compute(source, **inputs)
+    else:
+        def observe_assignment(name, value):
+            frame = value.data if isinstance(value, Alpha) else value
+            if isinstance(frame, pl.DataFrame) and frame.shape == member.shape and frame.columns == member.columns:
+                inspect_output(name, frame, member)
+
+        out = _evaluate(source, inputs, ops=operators, inspect_assignment=observe_assignment).data
     if out.height != rows or out.columns[1:] != cols:
         raise ValueError(f"expression output {out.shape} is not aligned with the store window ({rows} rows)")
+    if inspect_output is not None:
+        inspect_output("Expression output", out, member)
     a = _matrix(out, cols)
     a[~np.isfinite(a)] = np.nan
     a[~member.select(cols).to_numpy()] = np.nan  # positions only in universe members, whatever pasteurization
@@ -218,11 +233,16 @@ def simulate(
     store: FeatureStore,
     conv: Conventions | None = None,
     universe_override: str | None = None,
+    *,
+    inspect_output: Callable[[str, pl.DataFrame, pl.DataFrame], None] | None = None,
+    include_next_session: bool = True,
 ) -> SimResult:
     """Simulate ``expr`` (BRAIN FASTEXPR) under ``settings``; the steps are in the module docstring.
 
     ``conv`` defaults to ``Conventions.load()`` (configs/sim_conventions.yaml). ``universe_override`` replaces
     ``settings.universe`` for both universe masks (sub-universe runs).
+    ``inspect_output`` can sample aligned DSL assignments and the final output before portfolio processing.
+    Set ``include_next_session`` to false when the local returns end with the requested window.
     """
     conv = Conventions.load() if conv is None else conv
     _validate(settings, conv)
@@ -233,9 +253,9 @@ def simulate(
         raise ValueError(f"no sessions in [{start}, {end}]")
     sess = cal[max(0, i0 - WARMUP_SESSIONS):]  # warm-up rows, clipped at the first calendar session
     lo, universe, lag = sess[0].item(), universe_override or settings.universe, conv.pnl_lag
-    cols, w = _weights(expr, settings, store, conv, universe, lo, end)
+    cols, w = _weights(expr, settings, store, conv, universe, lo, end, inspect_output)
 
-    nxt = store.sessions(end + timedelta(days=1), date.max)[:1]  # first session after endDate, if any
+    nxt = store.sessions(end + timedelta(days=1), date.max)[:1] if include_next_session else sess[:0]
     rets = store.load("returns", lo, nxt[0].item() if len(nxt) else end)  # unadjusted: in-window rows as through end
     ret = _finite_or_zero(_matrix(rets, cols))
     held = np.zeros_like(w)

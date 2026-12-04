@@ -14,6 +14,7 @@ import polars as pl
 from alphalab.dsl.operators.cross_sectional import finite_values
 from alphalab.dsl.operators._numba_kernels import (
     group_backfill_kernel,
+    group_extreme_rows,
     group_mean_rows,
     group_neutralize_rows,
     group_rank_rows,
@@ -72,6 +73,37 @@ def _rebuild_dataframe(
         date_col: x[date_col],
         **{col: result[:, j] for j, col in enumerate(value_cols)}
     })
+
+
+def group_min(x: pl.DataFrame, group: pl.DataFrame) -> pl.DataFrame:
+    """Return the row's minimum finite value for each group member."""
+    values, groups, date_col, cols = _align_and_extract(x, group)
+    return _rebuild_dataframe(group_extreme_rows(values, groups, True), x, date_col, cols)
+
+
+def group_max(x: pl.DataFrame, group: pl.DataFrame) -> pl.DataFrame:
+    """Return the row's maximum finite value for each group member."""
+    values, groups, date_col, cols = _align_and_extract(x, group)
+    return _rebuild_dataframe(group_extreme_rows(values, groups, False), x, date_col, cols)
+
+
+def group_cartesian_product(g1: pl.DataFrame, g2: pl.DataFrame) -> pl.DataFrame:
+    """Encode the pair of group labels at each instrument and date."""
+    if not g1.to_series(0).equals(g2.to_series(0)):
+        raise ValueError("group_cartesian_product requires matching dates")
+    cols = _get_value_cols(g1)
+    if not cols:
+        return g1
+    have = set(_get_value_cols(g2))
+    second = g2.with_columns([pl.lit(None).alias(c) for c in cols if c not in have]).select(cols)
+    a, b = _dense_codes(g1.select(cols)), _dense_codes(second)
+    product = a.astype(np.int64) * (int(b.max(initial=-1)) + 1) + b
+    product[(a < 0) | (b < 0)] = -1
+    return (
+        pl.DataFrame(product, schema=cols, orient="row")
+        .with_columns(pl.when(pl.all() >= 0).then(pl.all()).otherwise(None))
+        .insert_column(0, g1.to_series(0))
+    )
 
 
 def group_neutralize(x: pl.DataFrame, group: pl.DataFrame) -> pl.DataFrame:
